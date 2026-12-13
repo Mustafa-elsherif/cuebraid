@@ -231,7 +231,7 @@ $('file').onchange = () => act(async()=>{
   if (!file) return;
   if (file.size > 400000) throw new Error('Choose a file up to 100,000 characters.');
   let source;
-  try { source = new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer()); }
+  try { source = new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(await file.arrayBuffer()); }
   catch { throw new Error('Unable to read this file. Check UTF-8 encoding.'); }
   if (source.length > 100000) throw new Error('Split the file into smaller fragments.');
   replace(file.name,source);

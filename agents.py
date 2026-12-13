@@ -127,19 +127,22 @@ def propose(f, value, reason):
 
 
 def finalize(run):
-    chosen = []
-    for f in run["findings"]:
-        if not f["proposal"] or f.get("veto"):
-            continue
-        try:
-            markup.check(run["html"], run["findings"], [f["id"]])
-            chosen.append(f["id"])
+    candidates = [f for f in run["findings"] if f["proposal"] and not f.get("veto")]
+    chosen = [f["id"] for f in candidates]
+    # Verify the full preview in one pass. Approval always verifies the actual
+    # subset again, since several edits can affect one another's labeling.
+    try:
+        run["diff"] = markup.patch(run["name"], run["html"], run["findings"], chosen) if chosen else ""
+    except ValueError:
+        run["diff"] = ""
+        chosen.clear()
+        for f in candidates:
+            f["reason"] += " Combined markup recheck failed. Inspect manually."
+            event(run, "validator", "blocked", f["id"])
+    else:
+        for f in candidates:
             f["verified"] = True
             event(run, "validator", "checked", f["id"] + " · edit and rescan agree")
-        except ValueError:
-            f["reason"] += " Markup recheck failed. Inspect manually."
-            event(run, "validator", "blocked", f["id"])
-    run["diff"] = markup.patch(run["name"], run["html"], run["findings"], chosen) if chosen else ""
     run["status"] = run["stage"] = "review"
     event(run, "gate", "review", f"{len(chosen)} structurally checked. Human review required.")
 
@@ -225,6 +228,8 @@ def ready():
 
 
 def infer(messages):
+    if not ready():
+        raise ValueError("Expected local model alias is unavailable.")
     result = local("/v1/chat/completions", dict(model=MODEL, temperature=0, messages=messages,
                    response_format={"type": "json_object"}, max_tokens=1500), 60)
     return json.loads(result["choices"][0]["message"]["content"])

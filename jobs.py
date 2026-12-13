@@ -116,7 +116,7 @@ def pending(run):
 
 def submit(rid, key, reply):
     run = read(rid)
-    if (run["status"] != "waiting" or key not in pending(run)
+    if (run["status"] != "waiting" or key not in pending(run) or run["calls"] >= 80
             or time.time() >= run["deadline"] or run["mode"] != "worker"):
         raise Conflict("Task is no longer open.")
     task = run["tasks"][key]

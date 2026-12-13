@@ -2,6 +2,7 @@
 import argparse
 from contextlib import asynccontextmanager
 import hmac
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -49,6 +50,7 @@ def public(run):
                                   "events", "error", "diff", "stage")}
     result["findings"] = [{k: v for k, v in f.items() if k not in {"offset", "edits"}}
                           for f in run["findings"]]
+    result["sha256"] = hashlib.sha256(run["html"].encode()).hexdigest()
     return result
 
 

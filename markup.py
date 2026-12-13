@@ -75,6 +75,17 @@ def ancestor(node, tag):
 def scan(source: str) -> list[dict]:
     nodes = Tree(source).nodes
     ids = Counter(n["attrs"]["id"] for n in nodes if n["attrs"].get("id"))
+    by_id = {n["attrs"]["id"]: n for n in nodes if n["attrs"].get("id")}
+
+    def named(attrs):
+        if clean(attrs.get("aria-label", "")) or clean(attrs.get("title", "")):
+            return True
+        for ref in attrs.get("aria-labelledby", "").split():
+            if ids[ref] == 1:
+                target = by_id[ref]
+                if clean(target["text"]) or clean(target["attrs"].get("aria-label", "")):
+                    return True
+        return False
     labels = {n["attrs"].get("for") for n in nodes if n["tag"] == "label"
               and clean(n["text"]) and not n["hidden"] and n["attrs"].get("for")}
     findings = []
@@ -95,12 +106,13 @@ def scan(source: str) -> list[dict]:
             continue
         if tag == "img" and ("alt" in attrs or attrs.get("role") in ("presentation", "none")):
             continue
-        if any(clean(attrs.get(k, "")) for k in ("aria-label", "aria-labelledby", "title")):
+        if named(attrs):
             continue
         if kind in ("button", "link") and clean(node["text"]):
             continue
         if kind in ("button", "link") and any(
-            n["tag"] == "img" and clean(n["attrs"].get("alt", ""))
+            n["tag"] == "img" and not n["hidden"]
+            and (clean(n["attrs"].get("alt", "")) or named(n["attrs"]))
             and ancestor(n, tag) is node for n in nodes
         ):
             continue
@@ -115,6 +127,7 @@ def scan(source: str) -> list[dict]:
         unsafe |= bool(ident and ids[ident] > 1) or len(node["raw"]) > 600
         unsafe |= tag == "img" and bool(ancestor(node, "button") or ancestor(node, "a"))
         unsafe |= bool(re.search(r"{{|<%|\$\{|[<>].*[<>].*[<>]", node["raw"]))
+        unsafe |= any(c in node["raw"] for c in ("\u202e", "\u202d", "\u2066", "\u2067"))
 
         def cue(value, origin, target=node, key=attr, replacement=None):
             value = clean(value)
@@ -160,6 +173,10 @@ def scan(source: str) -> list[dict]:
                              }.get(kind, "No associated label detected for this form control."),
                              candidates=list(cues), origins=cues, edits=edits, offset=node["start"],
                              proposal="", reason="", verified=False, before="", after="", evidence=[]))
+        if attrs.get("aria-labelledby"):
+            findings[-1]["issue"] = "Could not confirm referenced text. Inspect label targets manually."
+        elif attrs.get("placeholder") and kind in FORMS:
+            findings[-1]["issue"] = "No persistent label detected. A placeholder may supply a fallback name."
     return findings
 
 
@@ -204,6 +221,8 @@ def check(source, findings, chosen):
 
 def patch(name, source, findings, chosen):
     result = check(source, findings, chosen)
-    lines = difflib.unified_diff(source.splitlines(True), result.splitlines(True),
+    def lines_of(text):
+        return re.findall(r"[^\n]*\n|[^\n]+$", text)
+    lines = difflib.unified_diff(lines_of(source), lines_of(result),
                                  "a/" + name, "b/" + name)
     return "".join(s if s.endswith("\n") else s + "\n\\ No newline at end of file\n" for s in lines)

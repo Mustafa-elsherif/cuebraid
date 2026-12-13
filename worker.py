@@ -29,5 +29,5 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (ValueError, KeyError, jobs.Conflict) as e:
+    except (ValueError, KeyError, RecursionError, jobs.Conflict):
         sys.exit("Cannot process task. Check run id, state, JSON schema and evidence.")

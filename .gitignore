@@ -8,3 +8,10 @@ __pycache__/
 *.zip
 .pytest_cache/
 *.log
+.quality/
+screens/
+.mypy_cache/
+.ruff_cache/
+*.patch
+*.sarif
+test-*/
