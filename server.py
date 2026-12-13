@@ -10,7 +10,7 @@ import secrets
 import threading
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, PlainTextResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -28,7 +28,7 @@ ASSETS = {"/": ("index.html", "text/html"), "/logo.svg": ("logo.svg", "image/svg
 class Intake(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     name: str = Field(pattern=r"^[A-Za-z0-9_-][A-Za-z0-9_.-]*\.html$", max_length=75)
-    mode: Literal["review", "local", "worker"]
+    mode: Literal["review", "ranked", "local", "worker"]
     html: str = Field(min_length=1, max_length=100000)
 
     @field_validator("html")
@@ -50,7 +50,7 @@ class Summary(BaseModel):
     name: str
     created: str
     status: Literal["queued", "running", "waiting", "cancelled", "failed", "review", "approved"]
-    mode: Literal["local", "worker", "review"]
+    mode: Literal["local", "worker", "review", "ranked"]
 
 
 class ModelInfo(BaseModel):
@@ -121,14 +121,18 @@ def build(token: str, port: int) -> FastAPI:
     async def lifespan(app):
         jobs.migrate()
         stop = threading.Event()
-        thread = threading.Thread(target=jobs.scheduler, args=(stop,), daemon=True)
-        thread.start()
-        app.state.worker = thread
-        yield
-        stop.set()
-        thread.join(2)
+        app.state.workers = [threading.Thread(target=jobs.scheduler, args=(stop, local_only),
+                                              daemon=True) for local_only in (False, True)]
+        for thread in app.state.workers:
+            thread.start()
+        try:
+            yield
+        finally:
+            stop.set()
+            for thread in app.state.workers:
+                thread.join(2)
 
-    app = FastAPI(title="Cuebraid", version="0.2.0-dev", docs_url=None, redoc_url=None,
+    app = FastAPI(title="Cuebraid", version="0.3.0", docs_url=None, redoc_url=None,
                   openapi_url=API+"/openapi.json", lifespan=lifespan)
 
     @app.middleware("http")
@@ -175,7 +179,7 @@ def build(token: str, port: int) -> FastAPI:
 
     @app.get("/health")
     def health():
-        if not app.state.worker.is_alive():
+        if not all(t.is_alive() for t in app.state.workers):
             raise HTTPException(503, "Scheduler stopped.")
         with jobs.database() as db:
             db.execute("SELECT id FROM runs LIMIT 1")
@@ -186,8 +190,9 @@ def build(token: str, port: int) -> FastAPI:
         return dict(runs=jobs.history(), model=dict(name=agents.MODEL, ready=agents.ready()))
 
     @app.post(API+"/runs", status_code=202, response_model=Review)
-    def submit(body: Intake):
-        return public(jobs.create(body.name, body.html, body.mode))
+    def submit(body: Intake, idempotency_key: str | None = Header(
+            default=None, pattern=r"^[A-Za-z0-9_-]{16,96}$")):
+        return public(jobs.create(body.name, body.html, body.mode, request_key=idempotency_key))
 
     @app.get(API+"/runs/{rid}", response_model=Review)
     def detail(rid: str):

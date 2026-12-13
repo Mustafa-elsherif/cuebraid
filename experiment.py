@@ -20,7 +20,7 @@ def drive(rid):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("mode", choices=["local", "review", "worker", "resume"])
+    p.add_argument("mode", choices=["local", "review", "ranked", "worker", "resume"])
     p.add_argument("--solo", action="store_true")
     p.add_argument("--run")
     p.add_argument("--page", choices=["booking", "library"], default="booking")
@@ -30,7 +30,7 @@ def main():
     source = (Path("examples")/name).read_text(encoding="utf8")
     if args.mode == "resume" and not args.run:
         p.error("--run required to resume")
-    if args.solo and args.mode == "review":
+    if args.solo and args.mode in ("review", "ranked"):
         p.error("--solo requires inference")
     tracemalloc.start()
     start = time.monotonic()

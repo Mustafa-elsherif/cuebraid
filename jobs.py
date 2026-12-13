@@ -1,5 +1,6 @@
 """SQLite snapshot scheduler with optimistic commits and bounded inference."""
 from contextlib import contextmanager
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -42,7 +43,7 @@ def migrate():
             db.execute("PRAGMA user_version=1")
 
 
-def create(name: str, html: str, mode: str, solo=False):
+def create(name: str, html: str, mode: str, solo=False, request_key=None):
     run = dict(id=secrets.token_hex(12), name=name, created=now(), status="queued",
                mode=mode, html=html, stage="intake", rev=0, events=[], tasks={}, approved=[],
                diff="", findings=[], error="", solo=solo, retries=0, calls=0,
@@ -50,6 +51,16 @@ def create(name: str, html: str, mode: str, solo=False):
     event(run, "queue", "created", name)
     with database() as db:
         db.execute("BEGIN IMMEDIATE")
+        if request_key is not None:
+            digest = hashlib.sha256(request_key.encode()).hexdigest()
+            row = db.execute("SELECT body FROM runs WHERE json_extract(body, '$.request_key')=?",
+                             (digest,)).fetchone()
+            if row:
+                previous = json.loads(row[0])
+                if any(previous[k] != run[k] for k in ("name", "html", "mode", "solo")):
+                    raise Conflict("This request key belongs to a different review.")
+                return previous
+            run["request_key"] = digest
         if db.execute("SELECT count(*) FROM runs").fetchone()[0] >= 60:
             raise Conflict("Remove old runs before adding another.")
         db.execute("INSERT INTO runs VALUES(?,?,0,?)", (run["id"], "queued", json.dumps(run)))
@@ -141,7 +152,7 @@ def tick(rid):
     run = read(rid)
     if run["status"] not in ACTIVE:
         return
-    if time.time() >= run["deadline"] or run["calls"] >= 80:
+    if time.time() >= run["deadline"] or (run["calls"] >= 80 and pending(run)):
         run.update(status="failed", error="Time or inference budget reached.")
     elif not pending(run):
         run["status"] = "running"
@@ -167,7 +178,12 @@ def tick(rid):
             event(run, task["role"], "inference", key)
             save(run)
             try:
-                task["result"] = validate(run, task, infer(task["messages"]))
+                result = validate(run, task, infer(task))
+                if time.time() >= run["deadline"]:
+                    run.update(status="failed", error="Inference deadline exceeded.")
+                else:
+                    task["result"] = result
+                    event(run, task["role"], "received", key)
             except Exception as error:
                 event(run, task["role"], "rejected", type(error).__name__)
     if run["status"] == "failed":
@@ -175,14 +191,17 @@ def tick(rid):
     save(run)
 
 
-def scheduler(stop):
+def scheduler(stop, local_only=False):
+    """One serial consumer per lane so model latency cannot starve offline reviews."""
     while not stop.is_set():
         active = False
         try:
             with database() as db:
-                rows = db.execute("""SELECT id FROM runs WHERE status IN ('queued','running')
-                    OR (status='waiting' AND json_extract(body,'$.deadline') <= ?)""",
-                                  (time.time(),)).fetchall()
+                rows = db.execute("""SELECT id FROM runs
+                    WHERE (status IN ('queued','running')
+                        OR (status='waiting' AND json_extract(body,'$.deadline') <= ?))
+                    AND (json_extract(body,'$.mode')='local') = ?
+                    ORDER BY rowid""", (time.time(), local_only)).fetchall()
             for rid, in rows:
                 if stop.is_set():
                     return

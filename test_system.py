@@ -177,6 +177,13 @@ class Workflow(unittest.TestCase):
             req("/runs", "POST", {"html": "<img>"*25000, "name": "a.html", "mode": "review"}, 422)
             req("/runs", "POST", {}, 415, **{"Content-Type":"text/plain"})
             req("/runs", "POST", {"html": "x"*660000}, 413)
+            body = {"html": "<img>", "name": "test.html", "mode": "ranked"}
+            req("/runs", "POST", body, 422, **{"Idempotency-Key": "short"})
+            once = {"Idempotency-Key": secrets.token_hex(16)}
+            req("/runs", "POST", body, 202, **once)
+            req("/runs", "POST", body, 202, **once)
+            req("/runs", "POST", dict(body, mode="review"), 409, **once)
+            self.assertEqual(len(req()["runs"]), 1)
 
             def cli(*args, success=True):
                 result = subprocess.run([sys.executable, "cue.py", "--port", str(port), *args],

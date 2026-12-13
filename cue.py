@@ -43,7 +43,7 @@ def main():
     sub = parser.add_subparsers(dest="action", required=True)
     create = sub.add_parser("submit")
     create.add_argument("files", nargs="+", type=Path)
-    create.add_argument("--mode", choices=["review", "local", "worker"], default="review")
+    create.add_argument("--mode", choices=["review", "ranked", "local", "worker"], default="review")
     for kind in ("sarif", "patch"):
         export = sub.add_parser(kind)
         export.add_argument("run")
