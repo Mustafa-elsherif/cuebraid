@@ -38,21 +38,29 @@ const sample = `<!doctype html>
 </html>
 `;
 const views = ['login','create','historyView','preferences','detail'];
-const modeNames = {review:'Structural review',local:'Local model',worker:'External worker'};
+const modeNames = {review:'Structural review',ranked:'Offline ranking',local:'Local model',worker:'External worker'};
 const info = {
   review:'Uses structural checks only. No language model runs. You decide whether a proposed name fits.',
+  ranked:'A small trained classifier ranks existing text and can hold back weak suggestions. No network or language model required.',
   local:'The local model receives markup context and evidence. Check the proposed meaning before approval.',
   worker:'Developer mode. A separate inference worker must process the queue. Use only trusted workers with approved data.'
 };
 const active = new Set(['queued','running','waiting']);
 const tokenKey = 'cuebraid-token';
 const qs = new URLSearchParams(location.hash.slice(1));
-let token = qs.get('token') || sessionStorage.getItem(tokenKey);
+let token = qs.get('token');
+try { token ||= sessionStorage.getItem(tokenKey); } catch {}
 if (qs.has('token')) history.replaceState(null,'',location.pathname);
-let prefs = {mode:'auto',pace:2000,wrap:true};
-try { Object.assign(prefs, JSON.parse(localStorage.getItem('cuebraid-settings'))); } catch {}
+let prefs = {mode:'review',pace:2000,wrap:true};
+try {
+  const saved = JSON.parse(localStorage.getItem('cuebraid-settings'));
+  if (saved && ['auto',...Object.keys(modeNames)].includes(saved.mode)) prefs.mode = saved.mode;
+  if (saved && [2000,5000,10000].includes(saved.pace)) prefs.pace = saved.pace;
+  if (saved && typeof saved.wrap === 'boolean') prefs.wrap = saved.wrap;
+} catch {}
 let view, epoch = 0, timer, busy = false, run, current, model, importedSource = null;
-const chosen = new Set();
+let chosen = new Set(), savedRuns = [];
+const selections = new Map();
 const path = id => '/runs/' + encodeURIComponent(id);
 const node = (tag,text='',css='') => {
   const el = document.createElement(tag);
@@ -60,8 +68,11 @@ const node = (tag,text='',css='') => {
   el.className = css;
   return el;
 };
-const date = iso => new Date(iso).toLocaleString();
-const statusText = value => { $('status').textContent = value; };
+const date = iso => new Date(iso).toLocaleString('en-GB', {dateStyle:'medium', timeStyle:'short'});
+const statusText = (value,quiet=false) => {
+  $('status').classList.toggle('sr',quiet);
+  $('status').textContent = value;
+};
 function error(text) {
   $('notice').hidden = !text;
   $('notice').textContent = text;
@@ -85,25 +96,31 @@ function show(next, focus=true) {
 }
 function lock() {
   token = null;
-  sessionStorage.removeItem(tokenKey);
+  try { sessionStorage.removeItem(tokenKey); } catch {}
   run = null;
+  savedRuns = [];
+  selections.clear();
   chosen.clear();
+  $('filter').value = '';
+  $('file').value = '';
   $('html').value = '';
   importedSource = null;
   $('filename').value = 'index.html';
   count();
   $('detail').querySelector('h1').textContent = '';
   $('message').textContent = '';
-  for (const id of ['runs','items','inspection','events','content']) $(id).replaceChildren();
+  for (const id of ['runs','items','inspection','events','content','summary','state','matches','model']) $(id).replaceChildren();
   $('confirm').close();
   show('login');
 }
 async function api(url,method='GET',body,raw=false) {
+  const session = token;
   const headers = {Authorization:'Bearer ' + token};
   if (body) headers['Content-Type'] = 'application/json';
   const response = await fetch('/api/v1'+url,{
     method,headers,body:JSON.stringify(body),signal:AbortSignal.timeout(20000),redirect:'error'
   });
+  if (token !== session) throw new Error('Session changed. Reopen the workspace.');
   if (response.status === 401 || response.status === 403) {
     lock();
     throw new Error('Access denied. Check your server token.');
@@ -122,6 +139,7 @@ async function act(fn) {
   $('main').setAttribute('aria-busy','true');
   try { await fn(); }
   catch (e) {
+    statusText('');
     error(e instanceof TypeError || e.name === 'TimeoutError'
       ? 'Connection interrupted. Check the server and reopen History before resubmitting.' : e.message);
     $('notice').scrollIntoView({block:'nearest'});
@@ -139,7 +157,8 @@ function ask(title, label, parts, fn) {
 }
 $('back').onclick = () => $('confirm').close();
 
-function modes() {
+function modes(keepSettings=false) {
+  const mode = keepSettings ? $('defaultMode').value : prefs.mode;
   const auto = model.ready ? 'local' : 'review';
   for (const id of ['mode','defaultMode']) {
     const input = $(id);
@@ -155,22 +174,25 @@ function modes() {
     }
   }
   $('model').textContent = model.name + (model.ready ? ' is available.' : ' is unavailable. Start your local inference server and check again.');
-  $('defaultMode').value = prefs.mode;
+  $('defaultMode').value = mode;
   $('mode').value = prefs.mode === 'auto' || (prefs.mode === 'local' && !model.ready) ? auto : prefs.mode;
   $('mode').onchange();
-  $('pace').value = prefs.pace;
-  $('wrap').checked = prefs.wrap;
+  if (!keepSettings) {
+    $('pace').value = prefs.pace;
+    $('wrap').checked = prefs.wrap;
+  }
   document.body.classList.toggle('wrap-code', prefs.wrap);
 }
 $('mode').onchange = () => { $('explain').textContent = info[$('mode').value]; };
 async function connect() {
   model = (await api('/runs')).model;
-  sessionStorage.setItem(tokenKey,token);
+  try { sessionStorage.setItem(tokenKey,token); } catch {}
   modes();
   show('create');
 }
 $('login').onsubmit = e => {
   e.preventDefault();
+  if (busy) return;
   token = $('secret').value.trim();
   $('secret').value = '';
   act(connect);
@@ -179,28 +201,35 @@ $('new').onclick = () => act(()=>show('create'));
 $('settings').onclick = () => act(()=>{ modes(); show('preferences'); });
 $('check').onclick = () => act(async()=>{
   model = (await api('/runs')).model;
-  modes();
+  modes(true);
   statusText('Connection status updated.');
 });
 $('options').onsubmit = e => {
   e.preventDefault();
   act(()=>{
     prefs = {mode:$('defaultMode').value,pace:Number($('pace').value),wrap:$('wrap').checked};
-    localStorage.setItem('cuebraid-settings',JSON.stringify(prefs));
     modes();
-    statusText('Settings saved.');
+    try {
+      localStorage.setItem('cuebraid-settings',JSON.stringify(prefs));
+      statusText('Settings saved.');
+    } catch {
+      statusText('Browser storage is unavailable. Settings apply until you reload.');
+    }
   });
 };
 $('logout').onclick = () => {
   if (busy) return;
-  sessionStorage.removeItem(tokenKey);
+  lock();
   location.replace(location.pathname);
 };
 
 function count() {
   const source = $('html').value;
   const n = source.split('\n').length;
-  $('chars').textContent = source.length.toLocaleString() + ' / 100,000 characters';
+  const exact = importedSource ?? source;
+  $('chars').textContent = exact.length.toLocaleString('en-GB') + ' / 100,000 characters';
+  const crlf = exact.includes('\r\n');
+  $('format').textContent = 'UTF-8 · ' + (crlf ? (/(^|[^\r])\n/.test(exact) ? 'Mixed' : 'CRLF') : 'LF');
   const numbers = $('numbers');
   if (numbers.dataset.lines !== String(n)) {
     numbers.textContent = Array.from({length:n},(_,i)=>i+1).join('\n');
@@ -218,6 +247,9 @@ function replace(name,source) {
     $('html').value = source;
     count();
     $('html').focus();
+    $('html').setSelectionRange?.(0,0);
+    $('html').scrollTop = $('html').scrollLeft = 0;
+    $('numbers').scrollTop = 0;
   };
   if ($('html').value.trim()) ask('Replace current draft?', 'Replace', [
     node('p','This discards the text in the editor. Saved reviews stay in History.')
@@ -234,6 +266,7 @@ $('file').onchange = () => act(async()=>{
   try { source = new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(await file.arrayBuffer()); }
   catch { throw new Error('Unable to read this file. Check UTF-8 encoding.'); }
   if (source.length > 100000) throw new Error('Split the file into smaller fragments.');
+  if (/\r(?!\n)|\0/.test(source)) throw new Error('Use UTF-8 HTML with LF or CRLF line endings and no null characters.');
   replace(file.name,source);
 });
 $('editor').onsubmit = e => {
@@ -241,6 +274,8 @@ $('editor').onsubmit = e => {
   act(async()=>{
     const html = importedSource ?? $('html').value;
     if (!html.trim()) throw new Error('Paste some markup first.');
+    if (!html.includes('<')) throw new Error('Include HTML tags in the source.');
+    statusText('Saving the review…');
     const result = await api('/runs','POST',{html,name:$('filename').value,mode:$('mode').value});
     await openRun(result.id);
   });
@@ -249,50 +284,103 @@ $('editor').onsubmit = e => {
 async function historyView() {
   const data = await api('/runs');
   model = data.model;
+  savedRuns = data.runs;
+  if (view !== 'historyView') $('filter').value = '';
+  filterHistory();
+  show('historyView');
+}
+function filterHistory() {
+  const term = $('filter').value.trim().toLowerCase();
+  const matches = savedRuns.filter(item=>item.name.toLowerCase().includes(term));
+  $('matches').textContent = matches.length+' of '+savedRuns.length+' reviews';
   const list = $('runs');
   list.replaceChildren();
-  if (!data.runs.length) list.append(node('p','No saved reviews yet. Choose New review to start with a sample or your own HTML.'));
-  for (const item of data.runs) {
+  if (!savedRuns.length) list.append(node('p','No saved reviews yet. Choose New review to start with a sample or your own HTML.'));
+  else if (!matches.length) list.append(node('p','No matches. Clear the filename filter to see all reviews.'));
+  for (const item of matches) {
     const btn = node('button','','run');
     btn.append(node('b',item.name),node('span',modeNames[item.mode]),node('span',date(item.created)),node('span',item.status,'state'));
     btn.onclick = () => act(()=>openRun(item.id));
     list.append(btn);
   }
-  show('historyView');
 }
+$('filter').oninput = filterHistory;
 $('history').onclick = $('refresh').onclick = () => act(historyView);
 
+function code(text,css='') {
+  const pre = node('pre',text,'source '+css);
+  pre.tabIndex = 0;
+  return pre;
+}
 function comparison(f) {
-  return [node('h3','Before'),node('pre',f.before,'source before'),
-          node('h3','Proposed change'),node('pre',f.after,'source after')];
+  const after = code(f.after,'after');
+  // Highlight only an exact insertion. Never parse source as DOM.
+  const offset = f.after.length - f.before.length;
+  if (offset > 0) {
+    let i = 0;
+    while (i < f.before.length && f.before[i] === f.after[i]) i++;
+    if (f.before.slice(i) === f.after.slice(i + offset)) {
+      after.replaceChildren(node('span',f.after.slice(0,i)),node('mark',f.after.slice(i,i+offset)),
+        node('span',f.after.slice(i+offset)));
+    }
+  }
+  return [node('h3','Before'),code(f.before,'before'),node('h3','Proposed change'),after];
 }
 function inspect(f) {
   current = f.id;
+  const index = run.findings.indexOf(f);
+  $('position').textContent = (index+1)+' of '+run.findings.length;
+  $('prev').disabled = index === 0;
+  $('next').disabled = index === run.findings.length-1;
   const card = $('inspection');
-  card.replaceChildren(node('div',f.id+' · '+f.kind+' · Line '+f.line,'eyebrow'),node('h2',f.issue),
-    node('h3','Source element'), node('pre',f.snippet,'source'));
-  if (f.candidates.length) card.append(node('p','Author cues · '+f.candidates.join(' · ')));
-  card.append(node('h3',f.proposal ? 'Candidate name' : 'Needs manual review'),
-    node('p',f.proposal || 'No name proposed. Inspect the rendered page to establish the intended meaning.'));
+  card.setAttribute('aria-label',f.id+' · Line '+f.line+' · '+f.issue);
+  card.replaceChildren(node('div',f.id+' · '+f.kind+' · Line '+f.line,'eyebrow'),node('h2',f.issue));
+  if (f.snippet !== f.before) card.append(node('h3','Source element'),code(f.snippet));
+  if (f.candidates.length) {
+    const cues = node('dl','','cues');
+    for (const value of f.candidates) {
+      cues.append(node('dt',f.origins[value]),node('dd',value,value === f.proposal?'candidate':''));
+    }
+    card.append(node('h3','Author cues'),cues);
+  }
+  if (f.proposal && f.candidates.length > 1) card.append(node('h3','Candidate name'),node('p',f.proposal,'candidate'));
+  if (!f.proposal && active.has(run.status)) card.append(node('p','Waiting for a decision…'));
+  else if (!f.proposal && (run.status === 'review' || run.status === 'approved')) {
+    card.append(node('h3','Needs manual review'),
+      node('p','No name proposed. Inspect the rendered page to establish the intended meaning.'));
+  }
   if (f.reason) card.append(node('p',f.reason));
   if (f.proposal && !f.verified && ['review','approved'].includes(run.status)) {
     card.append(node('p','This suggestion did not pass all checks. It cannot be included in the patch.'));
   }
-  if (f.before && f.after) card.append(...comparison(f));
+  if (f.before && f.after) {
+    const [oldTitle,before,newTitle,after] = comparison(f);
+    oldTitle.className = 'old-heading';
+    newTitle.className = 'new-heading';
+    card.classList.toggle('comparison',true);
+    card.append(oldTitle,before,newTitle,after);
+  } else card.classList.toggle('comparison',false);
+  const reviewHere = node('button','Review selection ('+chosen.size+')','primary review-here');
+  reviewHere.hidden = !chosen.size;
+  reviewHere.onclick = () => $('approve').click();
   if (run.status === 'review' && f.verified) {
-    const select = node('button',chosen.has(f.id)?'Remove from selection':'Add to selection');
+    const select = node('button',chosen.has(f.id)?'Remove from selection':'Add to selection','select-change');
     select.onclick = () => {
       if (chosen.has(f.id)) chosen.delete(f.id);
       else chosen.add(f.id);
-      renderItems();
-      $('inspection').querySelector('button').focus();
+      select.textContent = chosen.has(f.id)?'Remove from selection':'Add to selection';
+      renderItems(false);
+      reviewHere.textContent = $('approve').textContent;
+      reviewHere.hidden = !chosen.size;
+      statusText(f.id+(chosen.has(f.id)?' added. ':' removed. ')+chosen.size+' selected.',true);
     };
     card.append(select);
   }
+  if (run.status === 'review' && (f.verified || chosen.size)) card.append(reviewHere);
   if (run.status === 'approved') card.append(node('p',run.approved.includes(f.id)?'Included in the approved patch.':'Excluded from this patch.'));
   if (run.status === 'approved' && run.diff) {
     const details = node('details');
-    details.append(node('summary','View approved patch'),node('pre',run.diff,'source'));
+    details.append(node('summary','View approved patch'),code(run.diff));
     card.append(details);
   }
   if (f.evidence.length) card.append(node('h3','Source guidance'));
@@ -309,40 +397,48 @@ function inspect(f) {
     card.append(details);
   }
 }
-function renderItems() {
+function jump(index) {
+  const f = run.findings[index];
+  if (!f) return;
+  inspect(f);
+  renderItems(false);
+  $('items').querySelector('[aria-current]')?.scrollIntoView({block:'nearest'});
+  $('inspection').focus({preventScroll:true});
+  $('reviewPane').scrollIntoView({block:'start'});
+}
+$('prev').onclick = () => jump(run.findings.findIndex(f=>f.id === current)-1);
+$('next').onclick = () => jump(run.findings.findIndex(f=>f.id === current)+1);
+function renderItems(refresh=true) {
   const list = $('items');
   const position = list.scrollTop;
   list.replaceChildren();
-  for (const f of run.findings) {
+  for (const [index,f] of run.findings.entries()) {
     const selected = run.status === 'approved' ? run.approved.includes(f.id) : chosen.has(f.id);
     const status = selected ? (run.status === 'approved' ? 'Approved' : 'Selected') :
-      f.verified ? 'Proposed' : 'Manual';
+      active.has(run.status) ? 'Pending' : f.verified ? (run.status === 'approved'?'Excluded':'Proposed') :
+      run.status === 'failed' || run.status === 'cancelled' ? 'Stopped' : 'Manual';
     const btn = node('button','','item');
     if (f.id === current) btn.setAttribute('aria-current','true');
     btn.append(node('span',f.id+' · '+f.kind),node('span',status,selected?'staged':''),node('b','Line '+f.line+' · '+(f.proposal || f.kind)));
-    btn.onclick = () => {
-      list.querySelector('[aria-current]')?.removeAttribute('aria-current');
-      btn.setAttribute('aria-current','true');
-      inspect(f);
-      $('inspection').tabIndex = -1;
-      $('inspection').focus();
-    };
+    btn.onclick = () => jump(index);
     list.append(btn);
   }
   list.scrollTop = position;
   const f = run.findings.find(item=>item.id === current);
-  if (f) inspect(f);
+  if (refresh && f) inspect(f);
   $('approve').textContent = 'Review selection (' + chosen.size + ')';
   $('approve').disabled = !chosen.size;
 }
 function render() {
   const s = run.status;
-  $('state').textContent = modeNames[run.mode]+' / '+s;
+  $('state').textContent = modeNames[run.mode]+' / '+(s === 'review' ? 'Ready' : s);
   $('detail').querySelector('h1').textContent = run.name;
   const n = run.findings.length;
   const allowed = run.findings.filter(f=>f.verified).length;
-  $('summary').textContent = [date(run.created), modeNames[run.mode], n+' findings', s === 'approved' ?
-    run.approved.length+' approved' : allowed+' eligible changes'].join(' · ');
+  const counts = [date(run.created), n+(n===1?' finding':' findings')];
+  if (s === 'approved') counts.push(run.approved.length+' approved');
+  if (s === 'review' && n) counts.push(allowed+' eligible', (n-allowed)+' manual');
+  $('summary').textContent = counts.join(' · ');
   $('cancel').hidden = !active.has(s);
   $('retry').hidden = !['cancelled','failed'].includes(s);
   $('download').hidden = s !== 'approved';
@@ -351,11 +447,13 @@ function render() {
   $('message').textContent = run.error || (s === 'waiting'?'Waiting for an inference worker. Run python worker.py '+run.id+' in the studio directory to read pending tasks. History keeps this review.':'');
   $('message').hidden = !$('message').textContent;
   $('queue').hidden = !n;
-  $('inspection').classList.toggle('wide',!n);
+  $('reviewPane').classList.toggle('wide',!n);
+  $('pager').hidden = n < 2;
   if (n) {
     if (!run.findings.some(f=>f.id===current)) current = run.findings[0].id;
     renderItems();
   } else {
+    $('inspection').setAttribute('aria-label','Review status');
     const titles = {cancelled:'Review cancelled',failed:'Review stopped',review:'No findings in scope'};
     $('inspection').replaceChildren(node('h2',titles[s] || 'Review in progress'),
       node('p',s==='review'?'No supported naming issues surfaced. Test the rendered page and keyboard flow separately.':
@@ -375,7 +473,9 @@ function render() {
 async function openRun(id) {
   const data = await api(path(id));
   show('detail',false);
-  chosen.clear();
+  if (data.status !== 'review') selections.delete(id);
+  chosen = selections.get(id) || new Set();
+  if (data.status === 'review') selections.set(id,chosen);
   current = null;
   run = data;
   render();
@@ -391,8 +491,9 @@ function poll(key,id) {
       error('');
       if (JSON.stringify(data)!==JSON.stringify(run)) {
         run = data;
+        if (run.status === 'review') selections.set(id,chosen);
         render();
-        statusText('Run '+run.status+' · '+run.events.length+' events');
+        statusText('Run '+run.status+' · '+run.events.length+' events',true);
       }
       if (active.has(run.status)) poll(key,id);
     } catch {
@@ -411,6 +512,7 @@ $('delete').onclick = () => ask('Delete this review?', 'Delete review',[
   node('p','Remove '+run.name+' and its saved findings from History. This cannot be undone.')
 ], async()=>{
   await api(path(run.id),'DELETE');
+  selections.delete(run.id);
   await historyView();
 });
 $('approve').onclick = () => {

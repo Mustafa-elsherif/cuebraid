@@ -12,9 +12,9 @@
 <a class="skip" href="#main">Skip to workspace</a>
 <header><nav class="wrap" aria-label="Workspace">
   <strong class="brand"><img width="42" height="42" src="/logo.svg" alt="">Cuebraid</strong>
-  <button id="new" data-icon="new">New review</button>
-  <button id="history" data-icon="history">History</button>
-  <button id="settings" data-icon="settings">Settings</button>
+  <button id="new" data-icon="new" hidden>New review</button>
+  <button id="history" data-icon="history" hidden>History</button>
+  <button id="settings" data-icon="settings" hidden>Settings</button>
 </nav></header>
 <main class="wrap" id="main" tabindex="-1">
   <div id="notice" role="alert" hidden></div>
@@ -24,14 +24,15 @@
     <h1>Connect to Cuebraid</h1>
     <label for="secret">Access token</label>
     <input id="secret" type="password" autocomplete="off" required>
-    <p>Use the token printed by your server. This browser tab keeps it until you disconnect or close the tab.</p>
+    <p>Use the private link printed by your server or enter your configured access token. This tab keeps the token until you disconnect or close it.</p>
     <button class="primary">Connect</button>
   </form>
   <section id="create" hidden>
     <div class="heading">
       <div>
+        <div class="eyebrow">Static HTML · Accessible names</div>
         <h1 tabindex="-1">Check a page</h1>
-        <p>Find missing accessible names and review each change before it leaves your workspace.</p>
+        <p>Find controls without a clear name. Inspect each proposed change before downloading a patch.</p>
       </div>
     </div>
     <div class="compose">
@@ -45,11 +46,12 @@
         <div class="code">
           <pre id="numbers" aria-hidden="true"></pre>
           <label class="sr" for="html">HTML source</label>
-          <textarea id="html" spellcheck="false" wrap="off" maxlength="100000" required placeholder="Paste HTML here, or try the sample…"></textarea>
+          <textarea id="html" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" maxlength="100000" required aria-describedby="privacy" placeholder="Paste HTML here, or try the sample…"></textarea>
         </div>
-        <div class="bar"><span id="chars"></span><span>Static HTML only</span></div>
+        <div class="bar"><span id="chars"></span><span id="format">UTF-8 · LF</span></div>
+        <p id="privacy">Reviews are saved locally in plain text. Remove secrets and private data first.</p>
         <div class="submit">
-          <div><label for="mode">Review mode</label><select id="mode"></select></div>
+          <div><label for="mode">Review mode</label><select id="mode" aria-describedby="explain"></select></div>
           <button id="run" class="primary" data-icon="play">Start review</button>
         </div>
         <p id="explain"></p>
@@ -69,7 +71,7 @@
         </svg>
         <h2>Your first review</h2>
         <ol>
-          <li><b>Bring your markup</b>Remove secrets and private data first. Load a UTF-8 file to preserve line endings. Pasting or editing uses LF.</li>
+          <li><b>Bring your markup</b>Try the sample or load a UTF-8 file to preserve line endings. Pasting or editing uses LF.</li>
           <li><b>Inspect the evidence</b>Compare the original code with each proposal. Check the source guidance and confirm the intended meaning.</li>
           <li><b>Choose what ships</b>Approve a selection and download a patch. Your source file stays untouched.</li>
         </ol>
@@ -80,6 +82,11 @@
   <section id="historyView" hidden>
     <div class="heading"><div><h1 tabindex="-1">History</h1><p>Reopen a review, inspect activity or delete a saved run.</p></div>
     <button id="refresh" data-icon="retry">Refresh</button></div>
+    <div class="toolbar search">
+      <label for="filter">Filter by filename</label>
+      <input type="search" id="filter" autocomplete="off" maxlength="75" placeholder="e.g. account.html">
+      <span id="matches" role="status"></span>
+    </div>
     <div id="runs" class="panel"></div>
   </section>
   <section id="detail" hidden>
@@ -95,9 +102,16 @@
     </div>
     <div id="message" hidden></div>
     <div class="work">
-      <aside class="panel" id="queue"><h2>Findings</h2><div id="items"></div></aside>
-      <section id="inspection" class="panel"></section>
-      <aside class="panel" id="trace"><h2>Activity</h2><ol id="events"></ol></aside>
+      <aside class="panel" id="queue" aria-label="Findings"><h2>Findings</h2><div id="items"></div></aside>
+      <div class="panel" id="reviewPane">
+        <div id="pager" class="toolbar" hidden>
+          <button id="prev">Previous</button>
+          <span id="position"></span>
+          <button id="next">Next</button>
+        </div>
+        <section id="inspection" tabindex="-1" aria-label="Finding details"></section>
+      </div>
+      <aside class="panel" id="trace" aria-label="Review activity"><h2>Activity</h2><ol id="events" tabindex="0" aria-label="Latest events first"></ol></aside>
     </div>
   </section>
   <section id="preferences" hidden>
@@ -106,7 +120,8 @@
       <h2>Local inference</h2>
       <p id="model"></p>
       <button type="button" id="check" data-icon="retry">Check again</button>
-      <label for="defaultMode">Default review mode</label><select id="defaultMode"></select>
+      <label for="defaultMode">Default review mode</label><select id="defaultMode" aria-describedby="automatic"></select>
+      <p id="automatic">Structural review is the initial default. Choosing Automatic sends source context to the local model when available and uses structural review otherwise.</p>
       <label for="pace">Refresh active reviews</label>
       <select id="pace"><option value="2000">Every 2 seconds</option><option value="5000">Every 5 seconds</option><option value="10000">Every 10 seconds</option></select>
       <label><input id="wrap" type="checkbox"> Wrap long lines in code comparisons</label>

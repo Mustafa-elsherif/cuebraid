@@ -9,7 +9,7 @@ __pycache__/
 .pytest_cache/
 *.log
 .quality/
-screens/
+/screens/
 .mypy_cache/
 .ruff_cache/
 *.patch
