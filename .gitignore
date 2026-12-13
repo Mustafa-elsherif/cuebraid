@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.state/
+.env
+*.sqlite*
+*.gguf
+.venv/
+*.zip
+.pytest_cache/
+*.log
