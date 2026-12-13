@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
+import re
 import statistics
 import time
 import xml.etree.ElementTree as ET
@@ -10,7 +11,7 @@ import xml.etree.ElementTree as ET
 import numpy as np
 
 from guidance import NOTES
-from retrieval import METHODS, Index, affinity, tokenize
+from retrieval import METHODS, Index, affinity, reciprocal, rerank, tokenize
 
 # Each case has ONE preferred guidance note. Related guidance gets no credit.
 CASES = [
@@ -77,11 +78,64 @@ TRANSFER = [
 ]
 
 
+def transpose(query: str) -> str:
+    """Swap two distinct letters nearest the middle of the longest eligible word."""
+    words = sorted(re.finditer(r"[^\W\d_]{4,}", query), key=lambda m: -len(m[0]))
+    for match in words:
+        word = match[0]
+        for i in sorted(range(len(word) - 1), key=lambda i: abs(2 * i + 2 - len(word))):
+            if word[i] != word[i + 1]:
+                start = match.start() + i
+                return query[:start] + word[i + 1] + word[i] + query[start + 2:]
+    return query
+
+
+def check_splits() -> None:
+    training = {tuple(tokenize(p)) for note in NOTES for p in (*note.prompts, note.title)}
+    dev = {tuple(tokenize(q)) for _, q, _ in CASES}
+    transfer = {tuple(tokenize(q)) for _, q, _ in TRANSFER}
+    noisy = {tuple(tokenize(transpose(q))) for _, q, _ in TRANSFER}
+    assert dev.isdisjoint(transfer) and training.isdisjoint(dev | transfer | noisy)
+    assert len(dev) == len(CASES) and len(transfer) == len(TRANSFER)
+    assert {label for _, _, label in CASES + TRANSFER} <= {n.id for n in NOTES}
+
+
+def ranked_ids(scores: np.ndarray) -> list[str]:
+    return [NOTES[i].id for i in np.argsort(-scores, kind="stable") if scores[i] > 0]
+
+
+def metrics(ranks: list[float]) -> list[float]:
+    return [sum(r <= 1 for r in ranks) / len(ranks),
+            sum(r <= 3 for r in ranks) / len(ranks),
+            statistics.mean(1 / r for r in ranks)]
+
+
+def ablate(idx: Index) -> None:
+    """Remove one or both rank contributions, always applying the same graph policy."""
+    noisy = [(k, transpose(q), target) for k, q, target in TRANSFER]
+    print(f"Transpositions changed {sum(a != b for a, b in zip(TRANSFER, noisy))}/{len(noisy)} queries")
+    print("Split       Branches     R@1     R@3     MRR   Top-3 misses (case numbers)")
+    for split, cases in (("transfer", TRANSFER), ("typo", noisy)):
+        ranks: dict[str, list[float]] = {name: [] for name in ("neither", "lexical", "dense", "both")}
+        for kind, query, target in cases:
+            lexical = reciprocal(idx.expanded.score(query))
+            dense = reciprocal(idx.rank(query, kind, "dense"))
+            signals = (np.zeros_like(dense), lexical, dense, dense + lexical)
+            for name, signal in zip(ranks, signals, strict=True):
+                scores = rerank(signal, kind, query)
+                if name == "both":
+                    np.testing.assert_array_equal(scores, idx.rank(query, kind))
+                order = ranked_ids(scores)
+                ranks[name].append(order.index(target) + 1 if target in order else float("inf"))
+        for name, values in ranks.items():
+            misses = [i for i, rank in enumerate(values, 1) if rank > 3]
+            print(f"{split:11s} {name:9s} " + " ".join(f"{m:7.3f}" for m in metrics(values))
+                  + f"   {misses}")
+
+
 def evaluate(keep_details: bool = False, development: bool = False) -> dict[str, list[float]]:
     cases = CASES if development else TRANSFER
-    prompts = {tuple(tokenize(prompt)) for note in NOTES for prompt in note.prompts}
-    assert all(tuple(tokenize(q)) not in prompts for _, q, _ in CASES + TRANSFER)
-    assert {q for _, q, _ in CASES}.isdisjoint({q for _, q, _ in TRANSFER})
+    check_splits()
     start = time.perf_counter()
     idx = Index()
     print(f"Fit and index {time.perf_counter()-start:.3f} s")
@@ -99,15 +153,13 @@ def evaluate(keep_details: bool = False, development: bool = False) -> dict[str,
                 scores = np.array([affinity(kind, i) for i in range(len(NOTES))])
             else:
                 scores = idx.rank(query, kind, method)
-            order = [NOTES[i].id for i in np.argsort(-scores, kind="stable") if scores[i] > 0]
+            order = ranked_ids(scores)
             latencies.append((time.perf_counter() - start) * 1000)
             rank = order.index(expected) + 1 if expected in order else float("inf")
             ranks.append(rank)
             if rank != 1:
                 detail.append(f"{case_number} {expected} {order[:3]}")
-        results[method] = [sum(r <= 1 for r in ranks) / len(ranks),
-                           sum(r <= 3 for r in ranks) / len(ranks),
-                           statistics.mean(1 / r for r in ranks)]
+        results[method] = metrics(ranks)
         print(f"{method:10s} " + " ".join(f"{x:7.3f}" for x in results[method])
               + f"  {statistics.median(latencies):8.3f}")
         if keep_details:
@@ -143,9 +195,16 @@ if __name__ == "__main__":
     parser.add_argument("--chart", action="store_true", help="Write docs/search.svg")
     parser.add_argument("--details", action="store_true", help="Show non-first-place cases")
     parser.add_argument("--dev", action="store_true", help="Score the 37 development cases")
+    parser.add_argument("--ablate", action="store_true", help="Run paired graph and typo checks")
     args = parser.parse_args()
+    if args.ablate:
+        if args.dev or args.details or args.chart:
+            parser.error("Run --ablate separately on the transfer set")
+        check_splits()
+        ablate(Index())
+        raise SystemExit(0)
     if args.dev and args.chart:
         parser.error("The chart is reserved for the transfer split")
-    metrics = evaluate(args.details, args.dev)
+    results = evaluate(args.details, args.dev)
     if args.chart:
-        chart(metrics, Path(__file__).resolve().parent / "docs" / "search.svg")
+        chart(results, Path(__file__).resolve().parent / "docs" / "search.svg")

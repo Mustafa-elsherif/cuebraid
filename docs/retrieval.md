@@ -18,6 +18,7 @@ Run in the project root with Python and NumPy installed.
 python -m unittest -v test_retrieval
 python eval_search.py --details
 python eval_search.py --dev
+python eval_search.py --ablate
 python eval_search.py --chart
 ```
 
@@ -63,3 +64,29 @@ All cases in [eval_search.py](../eval_search.py) are original synthetic checks. 
 The initial 37 prompts became development cases when inspection revealed off-topic guidance for generic buttons. That prompted the image-submitter restriction and reserved primary slot. After those changes we authored 18 distinct, shorter transfer cases and evaluated the frozen logic. The transfer queries are excluded from training and checked for exact normalized matches to training prompts. The same authors, topics and some vocabulary recur, which can inflate performance. This sample supports neither population estimates nor claims of real-world effectiveness.
 
 The full pipeline returned the preferred note first on 14 of 18 cases and in the first three on 17. For the population pyramid it missed the need for a detailed explanation. An Arabic decorative separator and a disappearing example prompt also fell below first place. The dense component alone tied expanded BM25 on recall at three. Fusion helped first place, while much of the gain at three came from the applicability graph. A larger independent study should include real audit reports, controls without relevant evidence, an unseen site split and multiple expert assessors.
+
+### What does each branch add?
+
+The `--ablate` experiment holds the final graph policy fixed and drops one or both reciprocal rank contributions without rescaling. The earlier “Graph alone” baseline uses raw topic affinity. The “Neither” row below also applies the image-submitter rule and primary-slot policy. Both use the same catalog order for ties.
+
+| Branches feeding the graph | First of 18 | Top three of 18 | MRR | Top three with a typo |
+|---|---:|---:|---:|---:|
+| Neither | 7 | 11 | .561 | 11 |
+| Expanded BM25 | 13 | 17 | .838 | 16 |
+| Dense | 12 | 17 | .792 | 16 |
+| Both | 14 | 17 | .856 | 16 |
+
+Expanded BM25 with the graph matched the full system at three and trailed by one first-place result. The typo check swaps adjacent distinct letters near the center of the longest eligible word in each query, keeping the kind and label fixed. All 18 queries changed. The full system lost the placeholder case and still missed the population pyramid. These paired perturbations test sensitivity on familiar examples and add no independent evidence about field performance.
+
+### Optional GPU comparison
+
+With a CUDA-enabled PyTorch environment and NumPy, run `python gpu_eval.py`. The script fits the same encoder on CPU and sends its weights and document vectors to CUDA. A batched weighted embedding bag projects query features, followed by normalization and dense scoring in float32. The application still uses NumPy. PyTorch is only needed for this benchmark.
+
+On an RTX 4060 Laptop GPU with PyTorch 2.8.0+cu128, Python 3.12.10 and NumPy 2.5.5, the maximum absolute difference from NumPy float64 was 1.03 × 10⁻⁷ across 1,125 scores. After CPU fusion and graph ranking, the ordered first three results agreed for all 37 development queries, 18 transfer queries, 18 typo variants and two empty feature bags.
+
+| Dense computation | One query | Batch of 18 |
+|---|---:|---:|
+| NumPy reference, sequential | 0.118 ms | 3.304 ms |
+| PyTorch CUDA, batched | 0.624 ms | 1.713 ms |
+
+These are median wall times over 21 warm iterations after three warmups, including tokenization, input transfer and score return. CUDA calls were synchronized. They exclude fitting, model transfer, lexical and graph ranking, and language-model inference. The one-query case uses the first transfer query. Precision, implementation and batching differ, so the table cannot isolate the hardware effect. Peak CUDA tensor allocation was 8,741,888 bytes across the benchmark, excluding driver and context overhead. At the interactive single-query size the CPU path was faster.

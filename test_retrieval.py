@@ -4,11 +4,33 @@ import unittest
 
 import numpy as np
 
+from eval_search import check_splits, metrics, ranked_ids, transpose
+from gpu_eval import pack
 from guidance import NOTES
-from retrieval import FAMILIES, index, search, tokenize
+from retrieval import FAMILIES, index, search, tokenize, unit
 
 
 class SearchTests(unittest.TestCase):
+    def test_experiment_protocol(self):
+        check_splits()
+        self.assertEqual(transpose("aa bbbb"), "aa bbbb")
+        self.assertEqual(transpose("an open label!"), "an open lbael!")
+        self.assertEqual(transpose("حروف"), "حورف")
+        self.assertEqual(metrics([1, 2, float("inf")]), [1 / 3, 2 / 3, .5])
+        self.assertEqual(ranked_ids(np.array([0., 1., 1., -1.])), ["ARIA14", "ARIA16"])
+
+    def test_batched_features_match_serving_encoder(self):
+        encoder = index().encoder
+        queries = ["", "état", "…", "رابط بلا نص", "save save", ""]
+        indices, offsets, weights = pack(encoder, queries)
+        self.assertEqual(len(offsets), len(queries) + 1)
+        self.assertEqual(len(indices), len(weights))
+        self.assertEqual(offsets[-1], len(indices))
+        vectors = encoder.matrix[indices] * np.array(weights)[:, None]
+        for i, query in enumerate(queries):
+            raw = vectors[offsets[i]:offsets[i + 1]].sum(axis=0, keepdims=True)
+            np.testing.assert_allclose(unit(raw)[0][0], encoder.encode(query), atol=1e-10)
+
     def test_catalog(self):
         self.assertEqual(len({n.id for n in NOTES}), len(NOTES))
         for n in NOTES:
