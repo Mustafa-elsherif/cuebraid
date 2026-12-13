@@ -1,0 +1,51 @@
+name: Validate candidate
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Install runtime and isolated QA tools
+        run: |
+          python3.12 -m venv .venv
+          .venv/bin/python -m pip install -r requirements.txt
+          .venv/bin/python -m pip check
+          .venv/bin/python -m pip install playwright==1.55.0
+          .venv/bin/python -m playwright install --with-deps chromium firefox
+          python3.12 -m venv .quality
+          .quality/bin/python -m pip install pip-audit==2.9.0 ruff==0.12.0 mypy==1.16.1
+      - name: Check code and dependency advisories
+        run: |
+          git diff --check
+          .quality/bin/ruff check --select E9,F63,F7,F82 *.py
+          .quality/bin/mypy --ignore-missing-imports --follow-imports=skip cue.py
+          .quality/bin/pip-audit --no-deps --disable-pip -r requirements.txt
+          node --check web/app.js
+          .venv/bin/python verify.py
+      - name: Test and evaluate
+        run: |
+          export PATH="$PWD/.venv/bin:$PATH"
+          python -m unittest -v
+          python eval_search.py --details
+          python benchmark.py
+          python browser_check.py
+      - name: Build and check container
+        run: |
+          export CUE_TOKEN="$(openssl rand -hex 32)"
+          docker compose config --quiet
+          docker compose up --build --wait --wait-timeout 180
+          curl -f http://127.0.0.1:8877/health
+          docker compose down
+          git archive --format=zip -o candidate.zip HEAD
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: candidate
+          path: |
+            candidate.zip
+            screens/
+          retention-days: 7

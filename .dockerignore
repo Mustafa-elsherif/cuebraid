@@ -1,0 +1,12 @@
+**
+!Dockerfile
+!agents.py
+!jobs.py
+!markup.py
+!guidance.py
+!retrieval.py
+!server.py
+!worker.py
+!requirements.txt
+!web/
+!web/**
