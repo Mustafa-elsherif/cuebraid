@@ -1,0 +1,48 @@
+*{box-sizing:border-box}
+body{margin:0;background:#f6f6f0;color:#162445;font:1rem/1.55 'Segoe UI',Arial,sans-serif}
+main,header>div{width:min(92%,1090px);margin:auto}
+header{background:white;border-bottom:1px solid #d7dce4}
+header>div,.bar,strong{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.6rem}
+header>div{padding:1rem 0}
+strong{font-size:1.5rem;letter-spacing:-.06em;gap:.3rem}
+a{color:#274bc4;text-underline-offset:.21em}
+h1,h2,p{margin:0}
+h1{font-size:clamp(2.15rem,5vw,3.5rem);letter-spacing:-.055em;line-height:1.1;margin:.45rem 0 .8rem}
+h2{font-size:1.25rem;line-height:1.25;letter-spacing:-.03em}
+p{color:#475570;max-width:74ch}
+.kicker,small{display:block;letter-spacing:.09em;color:#435371;font-size:.78rem;text-transform:uppercase;font-weight:bold}
+.kicker{margin-top:2.7rem}
+.bar{margin:1.75rem 0 1rem}
+button,select{font:inherit;font-weight:600;color:inherit;border:1px solid #aab7cd;border-radius:6px;background:white;padding:.58rem .85rem}
+select{margin-left:.35rem}
+button{cursor:pointer}
+button:hover,button[aria-current]{background:#edf0fc;color:#274bc4}
+button.primary{background:#3354d1;color:white;border-color:transparent}
+button.primary:hover{background:#223ea7}
+button:disabled{opacity:.55;cursor:default}
+:focus-visible{outline:3px solid #c04409;outline-offset:3px}
+.layout{display:grid;grid-template-columns:265px minmax(0,1fr);gap:1.2rem}
+aside,#info,.patch{background:white;border:1px solid #d7dce4;border-radius:10px;padding:clamp(1rem,2vw,1.6rem)}
+aside{padding:1rem}
+aside h2{margin:.4rem 0 1rem .6rem}
+#list button{width:100%;text-align:left;border:0;border-radius:4px;padding:.75rem .6rem;border-left:3px solid transparent}
+#list button[aria-current]{border-color:#3354d1}
+#list span{float:right;color:#006644}
+#info h2{margin:.5rem 0 1.1rem}
+#info p{margin:.6rem 0}
+pre{font: .91rem/1.65 Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;margin:.35rem 0 1rem;padding:.8rem;background:#f1f4fa;border-radius:5px}
+pre.add{background:#e9f8ed;color:#11482f}
+details{margin:1rem 0}
+summary{cursor:pointer;color:#274bc4}
+.patch{margin-top:1.2rem}
+.patch .bar{margin-top:0}
+#diff{background:#162445;color:white;max-height:24rem;overflow:auto;margin:0}
+footer{margin:2rem 0 4rem}
+footer p{margin:.7rem 0}
+@media(max-width:740px){
+.layout{grid-template-columns:1fr}
+#list{display:grid;grid-template-columns:1fr 1fr}
+#list button{font-size:.88rem;padding:.6rem .3rem}
+#list span{float:none;display:block}
+header a{font-size:.9rem}
+}

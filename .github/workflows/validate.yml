@@ -1,5 +1,9 @@
 name: Validate candidate
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -16,36 +20,38 @@ jobs:
           .venv/bin/python -m pip install -r requirements.txt
           .venv/bin/python -m pip check
           .venv/bin/python -m pip install playwright==1.55.0
-          .venv/bin/python -m playwright install --with-deps chromium firefox
+          .venv/bin/python -m playwright install --with-deps --only-shell chromium firefox
           python3.12 -m venv .quality
-          .quality/bin/python -m pip install pip-audit==2.9.0 ruff==0.12.0 mypy==1.16.1
+          .quality/bin/python -m pip install pip-audit==2.10.1 ruff==0.17.7 mypy==2.4.1
       - name: Check code and dependency advisories
         run: |
           git diff --check
           .quality/bin/ruff check --select E9,F63,F7,F82 *.py
-          .quality/bin/mypy --ignore-missing-imports --follow-imports=skip cue.py
+          .quality/bin/mypy --ignore-missing-imports --follow-imports=skip cue.py retrieval.py
           .quality/bin/pip-audit --no-deps --disable-pip -r requirements.txt
           node --check web/app.js
+          node --check docs/tutorial.js
           .venv/bin/python verify.py
+          .venv/bin/python tutorial.py
       - name: Test and evaluate
         run: |
           export PATH="$PWD/.venv/bin:$PATH"
           python -m unittest -v
           python eval_search.py --details
+          python eval_search.py --ablate
+          python eval_markup.py
+          python eval_ranking.py
           python benchmark.py
           python browser_check.py
+          python render_check.py
       - name: Build and check container
         run: |
           export CUE_TOKEN="$(openssl rand -hex 32)"
           docker compose config --quiet
+          trap 'docker compose down' EXIT
           docker compose up --build --wait --wait-timeout 180
           curl -f http://127.0.0.1:8877/health
-          docker compose down
+          .venv/bin/python smoke.py
           git archive --format=zip -o candidate.zip HEAD
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
-        with:
-          name: candidate
-          path: |
-            candidate.zip
-            screens/
-          retention-days: 7
+          unzip -tq candidate.zip
+          sha256sum candidate.zip

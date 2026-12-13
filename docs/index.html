@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Cuebraid · Review a sample patch</title>
+<link rel="icon" href="logo.svg">
+<link rel="stylesheet" href="tutorial.css">
+<script defer src="tutorial.js"></script>
+</head>
+<body>
+<header><div><strong><img alt="" src="logo.svg" width="40" height="40">Cuebraid</strong>
+<a href="https://github.com/Mustafa-elsherif/cuebraid#first-review">Install locally ↗</a></div></header>
+<main>
+<p class="kicker">Interactive guide &nbsp; / &nbsp; Offline ranking</p>
+<h1>Give each control a name.</h1>
+<p>Review the wording already in the HTML. Select the changes you trust, then inspect the patch.</p>
+<p id="status" role="status">Loading two recorded examples…</p>
+<section id="studio" hidden>
+<div class="bar">
+  <label>Sample file <select id="file"><option value="0">booking.html</option><option value="1">library.html</option></select></label>
+  <button id="original">Download original HTML</button>
+</div>
+<div class="layout">
+  <aside><h2>Findings</h2><div id="list"></div></aside>
+  <section aria-label="Inspect finding" id="info" tabindex="-1"></section>
+</div>
+<section class="patch">
+<div class="bar"><h2 id="count" aria-live="polite">Patch</h2><button class="primary" id="download" disabled>Approve &amp; download</button></div>
+<pre id="diff" tabindex="0" aria-label="Patch preview"></pre>
+</section>
+</section>
+<footer>
+<p>These fictional pages use precomputed results and checked patch combinations. No files are uploaded. For your own HTML, use the <a href="https://github.com/Mustafa-elsherif/cuebraid">local application</a>.</p>
+<p>Check names in context with a keyboard and assistive technology. A source check alone cannot establish conformance.</p>
+<p>Mustafa ElSherif · <a href="https://github.com/Mustafa-elsherif/cuebraid/blob/main/docs/evaluation.md">Evaluation and limitations</a></p>
+</footer>
+</main>
+</body>
+</html>
