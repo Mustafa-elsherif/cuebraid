@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-label="Cuebraid. Accessible names, traceable changes.">
+<rect width="1200" height="630" fill="#f6f6f0"/>
+<g transform="translate(70 36) scale(2.5)"><g fill="none" stroke-width="7"><path stroke="#3354d1" d="M42 13h-8c-9 0-11 22-20 22H6"/><path stroke="#ef612e" d="M42 35h-8c-9 0-11-22-20-22H6"/></g><path fill="#3354d1" d="M6 9.5h8v7H6zM34 31.5h8v7h-8z"/></g>
+<g font-family="Segoe UI, Arial, sans-serif" fill="#162445">
+<text x="72" y="300" font-size="136" letter-spacing="-8" font-weight="700">Cuebraid</text>
+<text x="80" y="393" font-size="48" letter-spacing="-1">Accessible names, traceable changes.</text>
+<text x="80" y="552" font-size="26">HTML review studio  /  Mustafa ElSherif</text>
+</g>
+<path fill="none" stroke="#3354d1" stroke-width="58" d="M1180 -60C1180 182 938 58 938 301"/>
+<path fill="none" stroke="#ef612e" stroke-width="58" d="M938 -60C938 182 1180 58 1180 301"/>
+<path fill="#3354d1" d="M1151 231h58v70h-58z"/>
+</svg>

@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Cuebraid · HTML review</title>
+  <link rel="icon" href="/logo.svg">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to workspace</a>
+<header><nav class="wrap" aria-label="Workspace">
+  <strong class="brand"><img width="42" height="42" src="/logo.svg" alt="">Cuebraid</strong>
+  <button id="new" data-icon="new">New review</button>
+  <button id="history" data-icon="history">History</button>
+  <button id="settings" data-icon="settings">Settings</button>
+</nav></header>
+<main class="wrap" id="main" tabindex="-1">
+  <div id="notice" role="alert" hidden></div>
+  <div id="status" role="status">Opening workspace…</div>
+  <form id="login" class="panel" hidden>
+    <div class="eyebrow">Private workspace</div>
+    <h1>Connect to Cuebraid</h1>
+    <label for="secret">Access token</label>
+    <input id="secret" type="password" autocomplete="off" required>
+    <p>Use the token printed by your server. This browser tab keeps it until you disconnect or close the tab.</p>
+    <button class="primary">Connect</button>
+  </form>
+  <section id="create" hidden>
+    <div class="heading">
+      <div>
+        <h1 tabindex="-1">Check a page</h1>
+        <p>Find missing accessible names and review each change before it leaves your workspace.</p>
+      </div>
+    </div>
+    <div class="compose">
+      <form id="editor" class="panel">
+        <div class="toolbar">
+          <label class="file-name"><span class="sr">HTML filename</span><input id="filename" maxlength="75" required value="index.html" pattern="[A-Za-z0-9_\-][A-Za-z0-9_.\-]*\.html" title="Use letters, numbers, underscores, dashes or dots and end in .html"></label>
+          <button type="button" id="sample">Use sample</button>
+          <button type="button" id="import" data-icon="upload">Load file</button>
+          <input id="file" type="file" accept=".html,text/html" hidden>
+        </div>
+        <div class="code">
+          <pre id="numbers" aria-hidden="true"></pre>
+          <label class="sr" for="html">HTML source</label>
+          <textarea id="html" spellcheck="false" wrap="off" maxlength="100000" required placeholder="Paste HTML here, or try the sample…"></textarea>
+        </div>
+        <div class="bar"><span id="chars"></span><span>Static HTML only</span></div>
+        <div class="submit">
+          <div><label for="mode">Review mode</label><select id="mode"></select></div>
+          <button id="run" class="primary" data-icon="play">Start review</button>
+        </div>
+        <p id="explain"></p>
+      </form>
+      <aside class="steps">
+        <svg class="braid" viewBox="0 0 300 96" fill="none" aria-hidden="true">
+          <g stroke-width="12">
+            <path d="M0 15H72C142 15 124 80 195 80H300" stroke="#ef612e"/>
+            <path d="M0 80H72C147 80 134 15 195 15H300" stroke="#3354d1"/>
+            <path d="M111 25Q124 34 135 47" stroke="#f6f6f0" stroke-width="20"/>
+            <path d="M0 15H72C142 15 124 80 195 80H300" stroke="#ef612e"/>
+          </g>
+          <g stroke="#162445" stroke-width="2" fill="#f6f6f0">
+            <circle cx="38" cy="15" r="9"/><circle cx="250" cy="80" r="9"/>
+            <path d="M210 5h20v20h-20zM49 69h20v20H49z"/>
+          </g>
+        </svg>
+        <h2>Your first review</h2>
+        <ol>
+          <li><b>Bring your markup</b>Remove secrets and private data first. Load a UTF-8 file to preserve line endings. Pasting or editing uses LF.</li>
+          <li><b>Inspect the evidence</b>Compare the original code with each proposal. Check the source guidance and confirm the intended meaning.</li>
+          <li><b>Choose what ships</b>Approve a selection and download a patch. Your source file stays untouched.</li>
+        </ol>
+        <p>Results cover selected naming issues only. Test the rendered page with assistive technology.</p>
+      </aside>
+    </div>
+  </section>
+  <section id="historyView" hidden>
+    <div class="heading"><div><h1 tabindex="-1">History</h1><p>Reopen a review, inspect activity or delete a saved run.</p></div>
+    <button id="refresh" data-icon="retry">Refresh</button></div>
+    <div id="runs" class="panel"></div>
+  </section>
+  <section id="detail" hidden>
+    <div class="heading">
+      <div><div id="state" class="eyebrow"></div><h1 tabindex="-1"></h1><p id="summary"></p></div>
+      <div class="actions">
+        <button id="cancel">Cancel run</button>
+        <button id="retry" data-icon="retry">Retry run</button>
+        <button id="download" data-icon="download" class="primary">Download patch</button>
+        <button id="approve" class="primary">Review selection</button>
+        <button id="delete" class="danger" aria-label="Delete run" title="Delete run" data-icon="delete"></button>
+      </div>
+    </div>
+    <div id="message" hidden></div>
+    <div class="work">
+      <aside class="panel" id="queue"><h2>Findings</h2><div id="items"></div></aside>
+      <section id="inspection" class="panel"></section>
+      <aside class="panel" id="trace"><h2>Activity</h2><ol id="events"></ol></aside>
+    </div>
+  </section>
+  <section id="preferences" hidden>
+    <div class="heading"><div><h1 tabindex="-1">Settings</h1><p>Preferences apply to this browser. Existing reviews keep their original mode.</p></div></div>
+    <form id="options" class="panel">
+      <h2>Local inference</h2>
+      <p id="model"></p>
+      <button type="button" id="check" data-icon="retry">Check again</button>
+      <label for="defaultMode">Default review mode</label><select id="defaultMode"></select>
+      <label for="pace">Refresh active reviews</label>
+      <select id="pace"><option value="2000">Every 2 seconds</option><option value="5000">Every 5 seconds</option><option value="10000">Every 10 seconds</option></select>
+      <label><input id="wrap" type="checkbox"> Wrap long lines in code comparisons</label>
+      <div class="actions">
+        <button class="primary">Save settings</button>
+        <button type="button" id="logout">Disconnect</button>
+      </div>
+    </form>
+  </section>
+</main>
+<dialog id="confirm" aria-labelledby="dialogTitle">
+  <h2 id="dialogTitle"></h2><div id="content"></div>
+  <div class="actions"><button id="back" autofocus>Go back</button><button id="accept" class="primary"></button></div>
+</dialog>
+</body>
+</html>
