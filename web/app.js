@@ -341,14 +341,14 @@ function render() {
   $('detail').querySelector('h1').textContent = run.name;
   const n = run.findings.length;
   const allowed = run.findings.filter(f=>f.verified).length;
-  $('summary').textContent = [date(run.created), n+' findings', s === 'approved' ?
+  $('summary').textContent = [date(run.created), modeNames[run.mode], n+' findings', s === 'approved' ?
     run.approved.length+' approved' : allowed+' eligible changes'].join(' · ');
   $('cancel').hidden = !active.has(s);
   $('retry').hidden = !['cancelled','failed'].includes(s);
   $('download').hidden = s !== 'approved';
   $('approve').hidden = s !== 'review' || !allowed;
   $('delete').hidden = active.has(s);
-  $('message').textContent = run.error || (s === 'waiting'?'Waiting for a developer worker to process inference requests. You may leave and reopen this run in History.':'');
+  $('message').textContent = run.error || (s === 'waiting'?'Waiting for an inference worker. Run python worker.py '+run.id+' in the studio directory to read pending tasks. History keeps this review.':'');
   $('message').hidden = !$('message').textContent;
   $('queue').hidden = !n;
   $('inspection').classList.toggle('wide',!n);

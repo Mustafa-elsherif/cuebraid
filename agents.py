@@ -88,6 +88,8 @@ def schedule(run, role, findings):
 
 def validate(run, task, reply):
     calls = Reply.model_validate(reply).calls
+    for call in calls:
+        (call.argument + call.reason + call.cite).encode("utf8")
     if sorted(c.id for c in calls) != sorted(task["ids"]):
         raise ValueError("Return one call per assigned finding.")
     role = task["role"]
@@ -164,7 +166,9 @@ def advance(run):
                 return
             for f in fs:
                 choices = f["edits"]
+                generic = {"here", "click here", "more", "read more", "go", "learn more"}
                 if (len(choices) == 1 and f["kind"] != "image"
+                        and next(iter(choices)).casefold().strip(" .!…") not in generic
                         and f["origins"][next(iter(choices))] != "placeholder"):
                     propose(f, next(iter(choices)), "Single author cue. Check the intended meaning.")
                 else:

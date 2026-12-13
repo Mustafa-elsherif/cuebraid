@@ -45,6 +45,65 @@ class Approval(BaseModel):
     ids: list[str] = Field(min_length=1, max_length=40)
 
 
+class Summary(BaseModel):
+    id: str
+    name: str
+    created: str
+    status: Literal["queued", "running", "waiting", "cancelled", "failed", "review", "approved"]
+    mode: Literal["local", "worker", "review"]
+
+
+class ModelInfo(BaseModel):
+    name: str
+    ready: bool
+
+
+class Listing(BaseModel):
+    runs: list[Summary]
+    model: ModelInfo
+
+
+class Evidence(BaseModel):
+    id: str
+    text: str
+    title: str
+    url: str = Field(pattern=r"^https://www\.w3\.org/WAI/")
+    score: float = Field(ge=0)
+
+
+class Finding(BaseModel):
+    id: str
+    kind: str
+    line: int
+    snippet: str
+    issue: str
+    candidates: list[str]
+    origins: dict[str, str]
+    evidence: list[Evidence]
+    proposal: str
+    reason: str
+    verified: bool
+    before: str
+    after: str
+
+
+class Trace(BaseModel):
+    time: str
+    agent: str
+    action: str
+    detail: str
+
+
+class Review(Summary):
+    sha256: str
+    stage: str
+    error: str
+    approved: list[str]
+    diff: str
+    findings: list[Finding]
+    events: list[Trace]
+
+
 def public(run):
     result = {k: run[k] for k in ("id", "name", "mode", "created", "status", "approved",
                                   "events", "error", "diff", "stage")}
@@ -122,23 +181,23 @@ def build(token: str, port: int) -> FastAPI:
             db.execute("SELECT id FROM runs LIMIT 1")
         return {"version": app.version, "ready": True}
 
-    @app.get(API+"/runs")
+    @app.get(API+"/runs", response_model=Listing)
     def index():
         return dict(runs=jobs.history(), model=dict(name=agents.MODEL, ready=agents.ready()))
 
-    @app.post(API+"/runs", status_code=202)
+    @app.post(API+"/runs", status_code=202, response_model=Review)
     def submit(body: Intake):
         return public(jobs.create(body.name, body.html, body.mode))
 
-    @app.get(API+"/runs/{rid}")
+    @app.get(API+"/runs/{rid}", response_model=Review)
     def detail(rid: str):
         return public(jobs.read(rid))
 
-    @app.post(API+"/runs/{rid}/approve")
+    @app.post(API+"/runs/{rid}/approve", response_model=Review)
     def approve(rid: str, body: Approval):
         return public(jobs.action(rid, "approve", body.ids))
 
-    @app.post(API+"/runs/{rid}/{action}")
+    @app.post(API+"/runs/{rid}/{action}", response_model=Review)
     def transition(rid: str, action: Literal["cancel", "retry"]):
         return public(jobs.action(rid, action))
 
@@ -162,6 +221,10 @@ def build(token: str, port: int) -> FastAPI:
         name, mime = ASSETS["/"+asset]
         return Response((WEB/name).read_bytes(), media_type=mime)
 
+    schema = app.openapi()
+    schema["components"]["securitySchemes"] = {"owner": {"type": "http", "scheme": "bearer"}}
+    schema["security"] = [{"owner": []}]
+    schema["paths"]["/health"]["get"]["security"] = []
     return app
 
 

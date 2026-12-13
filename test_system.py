@@ -128,6 +128,16 @@ class Workflow(unittest.TestCase):
         with self.assertRaises(jobs.Conflict):
             jobs.action(r["id"], "approve", ["F1"])
 
+    def test_generic_cue_regression(self):
+        src = '<a href="/catalog" data-tooltip="Click here"></a>'
+        run = drive(jobs.create("a.html", src, "review")["id"])
+        self.assertFalse(run["findings"][0]["verified"])
+
+    def test_closed_on_invalid_markup(self):
+        run = drive(jobs.create("a.html", "<input id=x id=y>", "review")["id"])
+        self.assertEqual(run["status"], "failed")
+        self.assertEqual(run["diff"], "")
+
     def test_network_and_cli(self):
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
