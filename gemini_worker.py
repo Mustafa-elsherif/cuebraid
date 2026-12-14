@@ -9,14 +9,16 @@ import time
 import agents
 import jobs
 
-MODEL = "gemma-4-31b-it"
+MODELS = ("gemma-4-31b-it", "gemma-4-26b-a4b-it")
 
 
 class Unavailable(Exception):
     pass
 
 
-def generate(task, key):
+def generate(task, key, model):
+    if model not in MODELS:
+        raise ValueError("Unsupported model.")
     system, user = task["messages"]
     body = json.dumps({
         "systemInstruction": {"parts": [{"text": system["content"]}]},
@@ -27,7 +29,7 @@ def generate(task, key):
         raise ValueError("Packet too large.")
     conn = http.client.HTTPSConnection("generativelanguage.googleapis.com", timeout=60)
     try:
-        conn.request("POST", f"/v1beta/models/{MODEL}:generateContent", body,
+        conn.request("POST", f"/v1beta/models/{model}:generateContent", body,
                      {"Content-Type": "application/json", "x-goog-api-key": key})
         response = conn.getresponse()
         if response.status != 200:
@@ -48,7 +50,7 @@ def generate(task, key):
     return json.loads(text)
 
 
-def dispatch(run, key):
+def dispatch(run, key, model=MODELS[0]):
     """Persist before sending. A crash requires an explicit cancel and retry."""
     if (run["mode"] != "worker" or run["status"] != "waiting"
             or time.time() >= run["deadline"] or run["calls"] >= 80):
@@ -59,10 +61,10 @@ def dispatch(run, key):
     task["dispatched"] = True
     task["attempts"] += 1
     run["calls"] += 1
-    agents.event(run, task["role"], "inference", MODEL + " · " + task_id)
+    agents.event(run, task["role"], "inference", model + " · " + task_id)
     jobs.save(run)
     try:
-        reply = generate(task, key)
+        reply = generate(task, key, model)
         result = agents.validate(run, task, reply)
         if time.time() >= run["deadline"]:
             raise ValueError("Deadline reached.")
@@ -79,7 +81,7 @@ def dispatch(run, key):
     jobs.save(run)
 
 
-def process(rid, key, limit, standalone):
+def process(rid, key, limit, standalone, model=MODELS[0]):
     sent = 0
     next_send = 0.0
     end = time.monotonic() + 600
@@ -97,7 +99,7 @@ def process(rid, key, limit, standalone):
         elif time.monotonic() < next_send:
             time.sleep(min(1, next_send - time.monotonic()))
         else:
-            dispatch(run, key)
+            dispatch(run, key, model)
             sent += 1
             next_send = time.monotonic() + 13
     raise Unavailable("Worker time budget reached.")
@@ -108,6 +110,7 @@ def main():
     parser.add_argument("--allow-upload", required=True, metavar="RUN_ID",
                         help="Authorize sending this run's snippets and evidence to Google.")
     parser.add_argument("--limit", type=int, choices=range(1, 6), default=5)
+    parser.add_argument("--model", choices=MODELS, default=MODELS[0])
     parser.add_argument("--standalone", action="store_true",
                         help="Advance an experiment with no active web server.")
     args = parser.parse_args()
@@ -115,8 +118,8 @@ def main():
     if not key:
         parser.error("Set GEMINI_API_KEY in the worker process.")
     jobs.migrate()
-    status, sent = process(args.allow_upload, key, args.limit, args.standalone)
-    print(MODEL, status, "accepted requests", sent)
+    status, sent = process(args.allow_upload, key, args.limit, args.standalone, args.model)
+    print(args.model, status, "accepted requests", sent)
     return 0 if status == "review" else 2
 
 

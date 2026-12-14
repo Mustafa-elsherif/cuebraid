@@ -42,6 +42,7 @@ class HostedWorker(unittest.TestCase):
         conn.request.assert_called_once()
         method, path, body, headers = conn.request.call_args.args
         self.assertEqual(method, "POST")
+        self.assertEqual(path, "/v1beta/models/gemma-4-31b-it:generateContent")
         self.assertEqual(connection.call_args.args[0], "generativelanguage.googleapis.com")
         self.assertEqual(headers["x-goog-api-key"], secret)
         self.assertNotIn(secret, path + body.decode())
@@ -92,3 +93,9 @@ class HostedWorker(unittest.TestCase):
         with self.assertRaises(jobs.Conflict):
             hosted.dispatch(self.run, "test")
         generate.assert_not_called()
+
+    @patch("gemini_worker.http.client.HTTPSConnection")
+    def test_reject_unlisted_model_before_connection(self, connection):
+        with self.assertRaises(ValueError):
+            hosted.generate({}, "test", "unlisted")
+        connection.assert_not_called()

@@ -27,7 +27,7 @@ jobs:
         run: |
           git diff --check
           .quality/bin/ruff check --select E9,F63,F7,F82 *.py
-          .quality/bin/mypy --ignore-missing-imports --follow-imports=skip cue.py retrieval.py
+          .quality/bin/mypy --ignore-missing-imports --follow-imports=skip cue.py retrieval.py gemini_worker.py
           .quality/bin/pip-audit --no-deps --disable-pip -r requirements.txt
           node --check web/app.js
           node --check docs/tutorial.js
