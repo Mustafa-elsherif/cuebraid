@@ -12,7 +12,10 @@ for path in Path(".").glob("*.py"):
     source = path.read_text(encoding="utf8")
     compile(source, path.name, "exec")
     assert not re.search(r"[ \t]+$", source, re.M), path.name
-for requirement in Path("requirements.txt").read_text().splitlines():
+pins = Path("requirements.txt").read_text().splitlines()
+locked = Path("requirements.lock").read_text().splitlines()
+assert [line.split()[0] for line in locked if not line.startswith(" ")] == pins
+for requirement in pins:
     name, pin = requirement.split("==")
     assert version(name) == pin, name
 schema = build(secrets.token_urlsafe(), 8877).openapi()

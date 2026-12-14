@@ -17,7 +17,7 @@ jobs:
       - name: Install runtime and isolated QA tools
         run: |
           python3.12 -m venv .venv
-          .venv/bin/python -m pip install -r requirements.txt
+          .venv/bin/python -m pip install --only-binary=:all: --require-hashes -r requirements.lock
           .venv/bin/python -m pip check
           .venv/bin/python -m pip install playwright==1.55.0
           .venv/bin/python -m playwright install --with-deps --only-shell chromium firefox

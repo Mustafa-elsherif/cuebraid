@@ -9,5 +9,6 @@
 !server.py
 !worker.py
 !requirements.txt
+!requirements.lock
 !web/
 !web/**
