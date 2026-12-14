@@ -2,6 +2,10 @@ __pycache__/
 *.pyc
 .state/
 .env
+.env.*
+!.env.example
+*.key
+*.secret
 *.sqlite*
 *.gguf
 .venv/

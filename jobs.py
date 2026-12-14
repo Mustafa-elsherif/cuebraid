@@ -8,7 +8,7 @@ import secrets
 import sqlite3
 import time
 
-from agents import advance, event, infer, now, validate
+from agents import advance, eligible, event, infer, now, validate
 from markup import patch
 
 BASE = Path(os.environ.get("CUE_HOME", Path(__file__).parent / ".state"))
@@ -103,8 +103,9 @@ def action(rid, verb, ids=None):
                    deadline=time.time() + (3600 if run["mode"] == "worker" else 900))
         for task in pending(run).values():
             task["attempts"] = 0
+            task.pop("dispatched", None)
     elif verb == "approve" and run["status"] == "review":
-        valid = {f["id"] for f in run["findings"] if f["verified"]}
+        valid = {f["id"] for f in run["findings"] if f["verified"] and eligible(run, f)}
         if not ids or len(ids) != len(set(ids)) or not set(ids) <= valid:
             raise Conflict("Select only checked proposals.")
         run["diff"] = patch(run["name"], run["html"], run["findings"], ids)
@@ -131,6 +132,8 @@ def submit(rid, key, reply):
             or time.time() >= run["deadline"] or run["mode"] != "worker"):
         raise Conflict("Task is no longer open.")
     task = run["tasks"][key]
+    if task.get("dispatched"):
+        raise Conflict("A hosted worker already claimed this task.")
     run["calls"] += 1
     task["attempts"] += 1
     try:

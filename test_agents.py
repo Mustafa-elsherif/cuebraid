@@ -57,7 +57,11 @@ class Agents(unittest.TestCase):
                 self.assertNotIn("specialist assessment", json.dumps(task["messages"]))
             schema = agents.response_schema(task)["properties"]["calls"]
             self.assertEqual(schema["minItems"], 1)
-            self.assertIn(tool, schema["items"]["properties"]["tool"]["enum"])
+            slot, = schema["prefixItems"]
+            options = slot.get("oneOf", [slot])
+            self.assertIn(tool, [t for option in options
+                                 for t in option["properties"]["tool"]["enum"]])
+            self.assertTrue(all(o["properties"]["id"] == {"const": "F1"} for o in options))
             cite = "" if role == "planner" else run["findings"][0]["evidence"][0]["id"]
             jobs.submit(rid, key, {"calls": [dict(id="F1", tool=tool, argument=argument, cite=cite,
                         reason="specialist assessment" if role == "action" else "link purpose unclear")]})
@@ -89,6 +93,22 @@ class Agents(unittest.TestCase):
         self.assertEqual(result["status"], "failed")
         self.assertFalse(result["diff"])
         self.assertEqual(result["calls"], 2)
+
+    def test_model_endorsement_cannot_authorize_uncertain_choices(self):
+        source = ('<figure><img src="a.jpg"><figcaption>Photo 9</figcaption></figure>'
+                  '<button data-label="Go"></button>'
+                  '<button data-label="Pay now" data-tooltip="Cancel order"></button>')
+        run = drive(self.create(page=source))
+        for f in run["findings"]:
+            agents.propose(f, next(iter(f["edits"])), "endorsed")
+        agents.finalize(run)
+        self.assertEqual(len(run["findings"]), 3)
+        self.assertTrue(all(f["veto"] and not f["verified"] for f in run["findings"]))
+        self.assertEqual(run["diff"], "")
+        run["findings"][0]["verified"] = True
+        jobs.save(run)
+        with self.assertRaises(jobs.Conflict):
+            jobs.action(run["id"], "approve", ["F1"])
 
     def test_inflight_cancellation_does_not_block_offline_work(self):
         entered, release, stop = threading.Event(), threading.Event(), threading.Event()

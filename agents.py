@@ -134,7 +134,24 @@ def propose(f, value, reason):
         f.update(before=edit["before"], after=edit["after"])
 
 
+VAGUE_CUES = {tuple(ranking.words(s)) for s in (*ranking.VAGUE, "click here")}
+
+
+def eligible(run, finding):
+    """A second model's endorsement cannot establish image purpose or settle conflicting text."""
+    if run["mode"] not in ("local", "worker"):
+        return True
+    specific = [s for s in finding["edits"] if tuple(ranking.words(s)) not in VAGUE_CUES
+                and any(c.isalpha() for c in s)]
+    return finding["kind"] != "image" and specific == [finding["proposal"]]
+
+
 def finalize(run):
+    for f in run["findings"]:
+        if f["proposal"] and not f.get("veto") and not eligible(run, f):
+            f["veto"] = True
+            f["reason"] += " Manual review required for image purpose, vague or competing cues."
+            event(run, "validator", "blocked", f["id"] + " · insufficient source evidence")
     candidates = [f for f in run["findings"] if f["proposal"] and not f.get("veto")]
     chosen = [f["id"] for f in candidates]
     # Verify the full preview in one pass. Approval always verifies the actual
@@ -254,27 +271,37 @@ def ready():
 def response_schema(task):
     """Constrain decoding as well as independently validating the returned calls."""
     role = task["role"]
-    tools = (["lookup"] if role == "planner" else ["endorse", "veto"]
-             if role == "critic" else ["propose", "hold"])
-    fields = {
-        "id": {"type": "string", "enum": task["ids"]},
-        "tool": {"type": "string", "enum": tools},
-        "argument": {"type": "string", "maxLength": 140},
-        "cite": {"type": "string", "maxLength": 64},
-        "reason": {"type": "string", "minLength": 3, "maxLength": 260},
-    }
-    if role == "planner":
-        fields["cite"] = {"const": ""}
-    else:
-        facts = json.loads(task["messages"][1]["content"])
-        fields["cite"] = {"enum": sorted({h["id"] for f in facts for h in f["guidance"]})}
-        choices = {v for f in facts for v in f["choices"]} if role != "critic" else set()
-        fields["argument"] = {"enum": sorted(choices | {""})}
-    call = {"type": "object", "properties": fields, "required": list(fields),
-            "additionalProperties": False}
-    size = len(task["ids"])
+
+    def option(fid, tools, arguments, citations):
+        fields = {
+            "id": {"const": fid},
+            "tool": {"enum": tools},
+            "argument": arguments,
+            "cite": {"enum": citations},
+            "reason": {"type": "string", "minLength": 3, "maxLength": 260},
+        }
+        return {"type": "object", "properties": fields, "required": list(fields),
+                "additionalProperties": False}
+
+    slots = []
+    for f in json.loads(task["messages"][1]["content"]):
+        fid = f["id"]
+        if role == "planner":
+            slots.append(option(fid, ["lookup"], {"type": "string", "minLength": 1, "maxLength": 140}, [""]))
+            continue
+        citations = [hit["id"] for hit in f["guidance"]]
+        if role == "critic":
+            slots.append(option(fid, ["endorse", "veto"], {"const": ""}, citations))
+            continue
+        hold = option(fid, ["hold"], {"const": ""}, citations)
+        choices = f["choices"] if f["kind"] != "image" else []
+        if choices:
+            edit = option(fid, ["propose"], {"enum": choices}, citations)
+            slots.append({"oneOf": [edit, hold]})
+        else:
+            slots.append(hold)
     return {"type": "object", "properties": {"calls": {
-        "type": "array", "items": call, "minItems": size, "maxItems": size}},
+        "type": "array", "prefixItems": slots, "minItems": len(slots), "maxItems": len(slots)}},
         "required": ["calls"], "additionalProperties": False}
 
 
