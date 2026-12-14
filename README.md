@@ -4,6 +4,8 @@
 
 **Turn missing accessible names in static HTML into reviewable patches.** When a visible label sits beside a form field, the right words may already be on the page. Cuebraid finds those words, shows the relevant guidance and verifies a proposed source change. You choose what to export.
 
+**[Try the interactive guide](https://mustafa-elsherif.github.io/cuebraid/)** · Select changes on two fictional pages, inspect the diff and download a patch. The guide uses precomputed results. Run the local app to review your own files.
+
 ![Reviewing an email label in Cuebraid with the proposed insertion highlighted](docs/screens/review.png)
 
 [Source editor](docs/screens/editor.png) · [Mobile review](docs/screens/mobile.png) · [Evaluation](docs/evaluation.md) · [Deployment](docs/operations.md) · [API and CLI](docs/api.md)

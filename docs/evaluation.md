@@ -36,7 +36,7 @@ Earlier development runs exposed malformed responses and an erroneous image prop
 
 ## Gemini API transport
 
-On the fictional Library page, the hosted worker accepted real planner, form and action responses from Gemma 4 31B. Three requests returned HTTP 503 across six dispatches, including a media request to Gemma 4 26B. Explicit recovery retained completed tasks. The run stopped before criticism and review. No complete hosted score or availability guarantee follows. Offline and local modes are independent of that service. The [worker procedure](operations.md#gemini-api-worker) requires explicit upload permission.
+On the fictional Library page, the hosted worker accepted real planner, form and action responses from Gemma 4 31B. Four requests returned HTTP 503 across seven dispatches, including a media request to Gemma 4 26B. Explicit recovery retained completed tasks. The run reached the retry limit before criticism and review. No complete hosted score or availability guarantee follows. Offline and local modes are independent of that service. The [worker procedure](operations.md#gemini-api-worker) requires explicit upload permission.
 
 ## Earlier supervised worker trials
 
