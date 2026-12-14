@@ -2,7 +2,8 @@ cff-version: 1.2.0
 message: "Please cite the tested version of Cuebraid when reporting results."
 title: Cuebraid
 type: software
-version: 0.2.0-dev
+version: 0.3.0
+repository-code: "https://github.com/Mustafa-elsherif/cuebraid"
 license: MIT
 authors:
   - family-names: ElSherif
